@@ -25,9 +25,9 @@ const DropletOptics = (() => {
   const ROOM_RADIANCE = 0.022, HORIZON_RADIANCE = 0.19, LAMP_RADIANCE = 42.0;
   const LAMP_COS = [Math.cos(2.5 * DEG), Math.cos(1.4 * DEG)];
   const RED_RADIUS = 0.205, BLUE_RADIUS = 0.255, GREEN_AXES = [0.145, 0.108]; // Blue > Red > Green subpixel sizes
-  const APERTURE_FRACTION = 0.115;                      // recessed PDL emissive well width / cell pitch
+  const APERTURE_FRACTION = 2 * Math.SQRT2 * GREEN_AXES[1];                   // narrowest subpixel well width / pixel pitch
   const DEFAULT_STATE = {
-    contactAngleDeg: 84.0, dropletRadiusMm: 2.0, glassThicknessMm: 0.55, pdlDepthUm: 2.2, pixelPitchUm: 55.0,
+    contactAngleDeg: 84.0, dropletRadiusMm: 2.0, glassThicknessMm: 0.55, pdlDepthUm: 1.8, pixelPitchUm: 55.0,
     cavityMode: "microcavity", cavityScale: 1.0, subpixelGrid: true, ambientStrength: 1.0,
   };
 
@@ -150,9 +150,9 @@ const DropletOptics = (() => {
   // resolveUm (the lens blur spot) the blend to white; the 0.5·w² inset cancels the area a blurred convex edge
   // gains (Steiner formula).
   function subpixelMask(xoMm, pitchUm, footprintUm, resolveUm = footprintUm) {
-    const ux = (xoMm[0] * 1000) / pitchUm, uy = (xoMm[1] * 1000) / pitchUm;
+    const cellUm = Math.SQRT2 * pitchUm, ux = (xoMm[0] * 1000) / cellUm, uy = (xoMm[1] * 1000) / cellUm;
     const fx = ux - Math.floor(ux), fy = uy - Math.floor(uy), wx = fx - Math.round(fx), wy = fy - Math.round(fy);
-    const w = clamp((0.7 * footprintUm) / pitchUm, 0.003, 0.4), blend = smoothstep(0.35 * pitchUm, 1.15 * pitchUm, resolveUm);
+    const w = clamp((0.7 * footprintUm) / cellUm, 0.003, 0.4), blend = smoothstep(0.35 * cellUm, 1.15 * cellUm, resolveUm);
     const sd = [sdDiamond(wx, wy, RED_RADIUS), Math.min(sdOval(fx - 0.5, wy, 1), sdOval(wx, fy - 0.5, -1)), sdDiamond(fx - 0.5, fy - 0.5, BLUE_RADIUS)];
     return sd.map((dist, ch) => ((1 - smoothstep(-w, w, dist + 0.5 * w * w)) / SUBPIXEL_FILL[ch]) * (1 - blend) + blend);
   }
@@ -208,7 +208,7 @@ const DropletOptics = (() => {
           const pw = axpy(p, tWall, dw), ni = [(C[0] - pw[0]) / R, (C[1] - pw[1]) / R, (C[2] - pw[2]) / R];
           const cosW = -dot(dw, ni), fWA = fresnelUnpolarized(nw, 1.0, cosW);
           if (!fWA.tir) L += throughput * fWA.T * airRadiance(pw, normalize(axpy([nw * dw[0], nw * dw[1], nw * dw[2]], nw * cosW - fWA.cosThetaT, ni)), ch);
-          else if (diag) diag.tir = true;
+          else if (record) record.tir = true;
           if (record) record.pathPoints3D.push(pw);
           throughput *= fWA.R; p = pw; dw = axpy(dw, 2 * cosW, ni);
         }
@@ -327,11 +327,11 @@ float sdOval(vec2 p, float sgn) {
 // outgrows the pitch; the one-pixel footprint itself only anti-aliases the subpixel edges.
 vec3 subpixelMask(vec2 xo, float footprintUm) {
   if (uPixel.w < 0.5) return vec3(1.0);
-  float pitch = uPixel.z, w = clamp(0.7 * footprintUm / pitch, 0.003, 0.4);
-  vec2 f = fract(xo * 1000.0 / pitch), c = f - floor(f + 0.5);
+  float cell = 1.4142136 * uPixel.z, w = clamp(0.7 * footprintUm / cell, 0.003, 0.4);
+  vec2 f = fract(xo * 1000.0 / cell), c = f - floor(f + 0.5);
   vec3 sd = vec3(sdDiamond(c, ${glFloat(RED_RADIUS)}), min(sdOval(vec2(f.x - 0.5, c.y), 1.0), sdOval(vec2(c.x, f.y - 0.5), -1.0)), sdDiamond(f - 0.5, ${glFloat(BLUE_RADIUS)}));
   vec3 m = 1.0 - smoothstep(-w, w, sd + 0.5 * w * w);
-  return mix(m / FILL, vec3(1.0), smoothstep(0.35 * pitch, 1.15 * pitch, footprintUm * uLensBlur));
+  return mix(m / FILL, vec3(1.0), smoothstep(0.35 * cell, 1.15 * cell, footprintUm * uLensBlur));
 }
 
 float airRadiance(vec3 p, vec3 d, int ch) {   // radiance arriving along an air ray that leaves point p
@@ -480,7 +480,7 @@ void main() {
   // ---------- browser viewport: turntable camera, on-demand rendering, HUD overlays, control panel ----------
   const TAN_HALF_FOV = Math.tan(8 * DEG), HOME_DIST_MM = 35.0, HOME_TARGET = [0, 0, 0.55], MAX_POLAR = 88 * DEG;   // macro tele lens
   const REF_POLAR = 62 * DEG, REF_AZIMUTH = -66 * DEG, ORBIT_RATE = 0.006;   // reference 3D view angle
-  const RESOLVE_LINES = 165;                        // macro lens PSF blur spots across the short frame side
+  const RESOLVE_LINES = 78;                         // macro camera DOF/PSF blur spots across the short frame side
   const EXPOSURE_TARGET = 0.477;                    // linear value of 72 % sRGB
   const TIR_GLASS_DEG = Math.asin(1 / N_SUP) / DEG; // flat-air escape limit inside the glass (q = 1)
   const UNIFORMS = ["uResolution", "uCamPos", "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uPixelConeRad", "uLensBlur", "uExposure", "uAmbient", "uDrop", "uPixel", "uMicrocavityLUT", "uSamples"];
@@ -586,9 +586,10 @@ void main() {
           hudCtx.fillStyle = ray.color; hudCtx.lineWidth = 1.6; hudCtx.fillText(text, tx, ty);
         });
       }
-      if (!probe) return;
+      if (!showRays || !probe) return;
+      const emitLabel = state.cavityMode === "lambertian" ? "L_emit(q)   " : "L_cavity(q) ";
       const lines = [`q = n·sinθ   = ${probe.q.toFixed(3)}`, `θ_glass     = ${probe.thetaGlassDeg.toFixed(1)}°`,
-        `Fresnel R   = ${(100 * probe.fresnelR).toFixed(1)} %${probe.tir ? " + TIR" : ""}`, `L_cavity(q) = ${luminance(sampleLUT(lut, probe.q)).toFixed(3)}`];
+        `Fresnel R   = ${(100 * probe.fresnelR).toFixed(1)} %${probe.tir ? " + TIR" : ""}`, `${emitLabel}= ${luminance(sampleLUT(lut, probe.q)).toFixed(3)}`];
       const bw = 178, bh = 14 * lines.length + 10, x = clamp(probe.sx + 14, 4, Math.max(4, w - bw - 4)), y = clamp(probe.sy + 14, 4, Math.max(4, h - bh - 4));
       stroke(probe.pathPoints3D.slice(1), "#ffffff", []);
       hudCtx.fillStyle = "#ffffff"; hudCtx.beginPath(); hudCtx.arc(probe.sx, probe.sy, 2.5, 0, 2 * Math.PI); hudCtx.fill();
@@ -674,10 +675,11 @@ void main() {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       gesture = { pan: e.button !== 0 || e.shiftKey, travel: 0, time: e.timeStamp };
       cam.vTheta = cam.vPhi = 0;
+      canvas.classList.add("dragging");
     });
     canvas.addEventListener("pointermove", (e) => {
       const p = pointers.get(e.pointerId);
-      if (!p) { if (e.pointerType === "mouse") setProbe(e.clientX, e.clientY); return; }
+      if (!p) { if (showRays && e.pointerType === "mouse") setProbe(e.clientX, e.clientY); return; }
       const dx = e.clientX - p.x, dy = e.clientY - p.y, mmPerPx = (2 * TAN_HALF_FOV * cam.dist) / Math.min(canvas.clientWidth, canvas.clientHeight);
       if (pointers.size === 1 && gesture.pan) panBy(-dx * mmPerPx, dy * mmPerPx);
       else if (pointers.size === 1) {   // turntable orbit with release inertia
@@ -696,8 +698,9 @@ void main() {
     });
     const release = (e) => {
       if (!pointers.delete(e.pointerId)) return;
+      if (pointers.size === 0) canvas.classList.remove("dragging");
       if (e.timeStamp - gesture.time > 80 || gesture.travel < 6) cam.vTheta = cam.vPhi = 0;   // no fling after a pause or a tap
-      if (gesture.travel < 6 && pointers.size === 0 && e.type === "pointerup") setProbe(e.clientX, e.clientY);
+      if (showRays && gesture.travel < 6 && pointers.size === 0 && e.type === "pointerup") setProbe(e.clientX, e.clientY);
       requestRender(true);
     };
     canvas.addEventListener("pointerup", release);
@@ -715,7 +718,7 @@ void main() {
     $("gizmo").addEventListener("click", (e) => {   // snap to an axis view
       const rect = e.currentTarget.getBoundingClientRect();
       const tip = gizmoTips.slice().reverse().find((t) => Math.hypot(t.x - (e.clientX - rect.left), t.y - (e.clientY - rect.top)) < 11);
-      if (tip) setView(tip.name === "Z" ? { theta: 0 } : { theta: MAX_POLAR, phi: tip.name === "X" ? 0 : 90 * DEG });
+      if (tip) setView({ ...(tip.name === "Z" ? { theta: 0 } : { theta: MAX_POLAR, phi: tip.name === "X" ? 0 : 90 * DEG }), dist: HOME_DIST_MM, target: HOME_TARGET.slice() });
     });
     all("[data-preset]").forEach((button) => button.addEventListener("click", () => {
       const g = dropletGeometry(state), macro = button.dataset.preset === "macro", s = 0.42 * g.a;
@@ -754,8 +757,10 @@ void main() {
     });
     if ($("rayBtn")) $("rayBtn").addEventListener("click", () => {
       showRays = !showRays;
+      if (!showRays) probe = null;
       $("rayBtn").classList.toggle("active", showRays);
-      requestRender();
+      canvas.classList.toggle("probing", showRays);
+      drawCurve(); requestRender();
     });
     const setCollapsed = (collapsed) => {
       $("panel").classList.toggle("collapsed", collapsed);

@@ -35,12 +35,10 @@
     position: fixed; top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px;
     display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none;
   }
-  #meta { display: flex; flex-direction: column; gap: 2px; padding: 7px 11px; pointer-events: auto; }
-  #titleRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-  h1 { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; color: #eef3f9; }
+  #meta { display: flex; align-items: baseline; gap: 8px; padding: 6px 11px; pointer-events: auto; }
+  h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.01em; color: #eef3f9; }
   #author { color: var(--dim); font-size: 12px; }
-  #camPill { font: 11px/1.35 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
-  #gizmo { width: 64px; height: 64px; border-radius: 50%; cursor: pointer; pointer-events: auto; flex: none; }
+  #gizmo { width: 58px; height: 58px; border-radius: 50%; cursor: pointer; pointer-events: auto; flex: none; }
 
   #dock {
     position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -90,11 +88,8 @@
 
 <header id="topBar">
   <div id="meta" class="surface">
-    <div id="titleRow">
-      <h1>Sessile Droplet on an OLED Panel</h1>
-      <span id="author">Kangkai Liang</span>
-    </div>
-    <div id="camPill">θ 62.0° · φ -66° · 1.0× · dry L/L₀ 0.13 (auto-exp)</div>
+    <h1>Sessile Droplet on an OLED Panel</h1>
+    <span id="author">Kangkai Liang</span>
   </div>
   <canvas id="gizmo" class="surface" title="Snap view to axis"></canvas>
 </header>
@@ -114,10 +109,10 @@
   </div>
   <span class="divider" aria-hidden="true"></span>
   <button type="button" id="rayBtn">Rays</button>
-  <button type="button" id="panelToggle" aria-controls="panel" aria-expanded="true">Stack</button>
+  <button type="button" id="panelToggle" aria-controls="panel" aria-expanded="false">Stack</button>
 </nav>
 
-<section id="panel" class="surface" aria-label="Stack parameters">
+<section id="panel" class="surface collapsed" aria-label="Stack parameters">
   <div class="group">
     <label class="slider"><span>Contact angle θ<sub>c</sub></span><output></output>
       <input type="range" data-key="contactAngleDeg" min="45" max="105" step="0.5" value="84" data-digits="1" data-unit="°"></label>

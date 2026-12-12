@@ -24,7 +24,7 @@ const DropletOptics = (() => {
   const STAGE_RADIANCE = 0.006, MAX_BOUNCES = 3, MIN_THROUGHPUT = 0.005;
   const ROOM_RADIANCE = 0.022, HORIZON_RADIANCE = 0.19, LAMP_RADIANCE = 42.0;
   const LAMP_COS = [Math.cos(2.5 * DEG), Math.cos(1.4 * DEG)];
-  const RED_RADIUS = 0.22, BLUE_RADIUS = 0.25, GREEN_AXES = [0.22, 0.17];   // subpixel shapes, cell units
+  const RED_RADIUS = 0.205, BLUE_RADIUS = 0.255, GREEN_AXES = [0.145, 0.108]; // Blue > Red > Green subpixel sizes
   const APERTURE_FRACTION = 0.115;                      // recessed PDL emissive well width / cell pitch
   const DEFAULT_STATE = {
     contactAngleDeg: 84.0, dropletRadiusMm: 2.0, glassThicknessMm: 0.55, pdlDepthUm: 2.2, pixelPitchUm: 55.0,
@@ -473,8 +473,6 @@ void main() {
     acc += max(radiance(gl_FragCoord.xy + (uSamples > 1 ? JITTER[s & 3] : vec2(0.0))), 0.0);
   }
   vec3 c = (acc / float(uSamples)) * uExposure;
-  float peak = max(c.r, max(c.g, c.b));
-  c += 0.22 * max(peak - 0.85, 0.0);   // natural optical/sensor cross-channel bloom on saturated subpixels
   vec3 mapped = mix(c, 0.76 + 0.24 * (1.0 - exp(-(c - 0.76) / 0.24)), step(0.76, c));
   fragColor = vec4(mix(12.92 * mapped, 1.055 * pow(mapped, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, mapped)), 1.0);
 }`;
@@ -643,11 +641,9 @@ void main() {
         cam.theta = clamp(cam.theta + cam.vTheta * dt, 0, MAX_POLAR); cam.phi += cam.vPhi * dt;
         cam.vTheta *= Math.exp(-6 * dt); cam.vPhi *= Math.exp(-6 * dt);
       }
-      const fast = fastFrame || coasting, phiDeg = ((((cam.phi / DEG + 180) % 360) + 360) % 360) - 180;
+      const fast = fastFrame || coasting;
       fastFrame = false;
       draw(fast ? 1 : 4); drawHud(); drawGizmo();
-      const dryRatio = dryLuminanceAt(cam.theta) / Math.max(1e-6, dryLuminanceAt(0));
-      $("camPill").textContent = `θ ${(cam.theta / DEG).toFixed(1)}° · φ ${phiDeg.toFixed(0)}° · ${(HOME_DIST_MM / cam.dist).toFixed(1)}× · dry L/L₀ ${dryRatio.toFixed(2)} (${autoExp ? "auto-exp" : "fixed-exp"})`;
       clearTimeout(refineTimer);
       if (coasting) requestRender(true);
       else if (fast) refineTimer = setTimeout(requestRender, 140);
@@ -768,7 +764,7 @@ void main() {
       if (!collapsed) drawCurve();
     };
     $("panelToggle").addEventListener("click", () => setCollapsed(!$("panel").classList.contains("collapsed")));
-    setCollapsed(window.innerWidth < 900);
+    setCollapsed(true);
 
     initGL();
     new ResizeObserver(() => {   // also delivers the first frame

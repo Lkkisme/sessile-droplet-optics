@@ -1,0 +1,6 @@
+tests/
+.lkktest_runs/
+.lkktest*
+.claudehelper*
+_probe*
+node_modules/

@@ -1,20 +1,20 @@
 "use strict";
 /*
- * Sessile Water Droplet on an OLED Microcavity Display — 3D Ray-Traced Optics
+ * Sessile Droplet on an OLED Panel
  * Kangkai Liang
  *
- * One dependency-free module, used two ways:
- *   Node.js  : const DropletOptics = require("./optics_sim.js");   (headless physics API)
- *   Browser  : <script src="./optics_sim.js"></script>             (boots the WebGL2 viewport)
- * Lengths are millimetres unless a name ends in Um / Nm. q = n·sinθ is the in-plane wave-vector
- * (in units of k0) that Snell's law conserves across every flat interface of the display stack.
+ * Zero-dependency WebGL2 and CPU ray-tracing module (`index.html` or Node `require("./optics_sim.js")`).
+ * Lengths are millimeters unless suffixed with Um or Nm. q = n*sin(theta) is the conserved in-plane wave-vector.
  */
 const DropletOptics = (() => {
   const DEG = Math.PI / 180;
   const LAMBDA_UM = [0.622, 0.532, 0.460];              // R, G, B emission peaks
   const LUMA = [0.2126, 0.7152, 0.0722];
+  const cauchyWater = (lambdaUm) => 1.3240 + 0.00314 / (lambdaUm * lambdaUm);
+  const cauchyGlass = (lambdaUm) => 1.5040 + 0.00420 / (lambdaUm * lambdaUm);
+  const NW = LAMBDA_UM.map(cauchyWater), NG = LAMBDA_UM.map(cauchyGlass);
   const Q_MAX = 1.35, Q_CUTOFF = 1.50, LUT_NODES = 33;  // q grid; water-borne rays reach q = n_w < 1.35
-  const N_ORG = 1.78, N_CPL = 1.95, N_SUP = 1.51, D_CATHODE_NM = 20.5, D_CPL_NM = 65.0;
+  const N_ORG = 1.78, N_CPL = 1.95, N_SUP = NG[1], D_CATHODE_NM = 20.5, D_CPL_NM = 65.0;
   const CAVITY = [                                      // second-order top-emitting cavities (+2.2 % wide-view tuning)
     { lambdaNm: 622, fwhmNm: 24, dNm: 305.6, zFrac: 0.22 },
     { lambdaNm: 532, fwhmNm: 22, dNm: 256.5, zFrac: 0.20 },
@@ -44,10 +44,7 @@ const DropletOptics = (() => {
   const luminance = (rgb) => LUMA[0] * rgb[0] + LUMA[1] * rgb[1] + LUMA[2] * rgb[2];
   const LAMPS = [normalize([-0.42, -0.30, 0.86]), normalize([0.36, 0.52, 0.78])];   // overhead softboxes
 
-  // ---------- dispersion & Fresnel ----------
-  const cauchyWater = (lambdaUm) => 1.3240 + 0.00314 / (lambdaUm * lambdaUm);
-  const cauchyGlass = (lambdaUm) => 1.5040 + 0.00420 / (lambdaUm * lambdaUm);
-  const NW = LAMBDA_UM.map(cauchyWater), NG = LAMBDA_UM.map(cauchyGlass);
+  // ---------- Fresnel ----------
 
   function fresnelUnpolarized(n1, n2, cosThetaI) {
     const c1 = Math.max(0.0, Math.min(1.0, cosThetaI));
@@ -128,7 +125,7 @@ const DropletOptics = (() => {
     return [0, 1, 2].map((ch) => (lut[3 * i + ch] * (1 - f) + lut[3 * i + 3 + ch] * f) * fade);
   }
 
-  // Exact 2D circular-well geometric overlap for a subpixel recessed by the pixel-definition layer (PDL).
+  // Circular-aperture geometric overlap approximation for a subpixel recessed by the PDL bank.
   function pdlApertureVisibility(q, hPdlUm, apertureWidthUm, nEnc = N_SUP) {
     if (hPdlUm <= 0) return 1.0;
     const sinTheta = Math.min(0.999, q / nEnc), tanTheta = sinTheta / Math.sqrt(1 - sinTheta * sinTheta);
@@ -266,7 +263,7 @@ precision highp int;
 uniform vec2 uResolution;
 uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
 uniform float uTanHalfFov, uPixelConeRad, uLensBlur, uExposure, uAmbient;
-uniform vec4 uDrop;    // contact radius a, sphere radius R, sphere-centre height, cover-glass thickness h_g [mm]
+uniform vec4 uDrop;    // contact radius a, sphere radius R, sphere-center height, cover-glass thickness h_g [mm]
 uniform vec4 uPixel;   // PDL depth [um], well width [um], pixel pitch [um], subpixel matrix on/off
 uniform vec3 uMicrocavityLUT[${LUT_NODES}];
 uniform int uSamples;
@@ -325,7 +322,7 @@ float sdOval(vec2 p, float sgn) {
   return (length(vec2(p.x + sgn * p.y, p.x - sgn * p.y) * 0.70710678 / GREEN_AXES) - 1.0) * GREEN_AXES.y;
 }
 
-// Diamond-PenTile cell: red diamond at the corners, blue diamond at the centre, green ovals on the edge midpoints.
+// Diamond-PenTile cell: red diamond at the corners, blue diamond at the center, green ovals on the edge midpoints.
 // Every channel is divided by its fill fraction and blended to 1 as the lens blur spot (uLensBlur pixel footprints)
 // outgrows the pitch; the one-pixel footprint itself only anti-aliases the subpixel edges.
 vec3 subpixelMask(vec2 xo, float footprintUm) {
@@ -409,7 +406,7 @@ float dryChannel(vec3 ph, vec3 d, int ch, float footprintUm) {
   return (1.0 - fAG.x) * lutSample(q)[ch] * pdlVisibility(q) * subpixelMask(xo, footprintUm)[ch] + fAG.x * envLight(vec3(d.xy, -d.z));
 }
 
-vec3 stageColor(vec2 h, float footprintUm) {   // display-referred: soft slab contact shadow on an anodised optical breadboard
+vec3 stageColor(vec2 h, float footprintUm) {   // display-referred: soft slab contact shadow on an anodized optical breadboard
   float edgeDist = max(max(abs(h.x), abs(h.y)) - SLAB_HALF, 0.0);
   float ao = 0.32 + 0.68 * smoothstep(0.0, 2.2, edgeDist);
   vec2 g = abs(fract(h / 10.0 + 0.5) - 0.5) * 10.0;
@@ -455,7 +452,7 @@ vec3 radiance(vec2 frag) {
       float chamfer = 1.0 - smoothstep(SLAB_HALF - 0.18, SLAB_HALF, m);
       return (vec3(0.0035, 0.0040, 0.0052) * chamfer / uExposure) + 0.35 * fBezel * envLight(vec3(rd.xy, -rd.z));
     }
-    // 3D vertical side walls of the display coupon: upper polished cover-glass layer + lower anodised chassis
+    // 3D vertical side walls of the display coupon: upper polished cover-glass layer + lower anodized chassis
     float lit = 0.35 + 0.65 * max(dot(nBox, normalize(vec3(-0.5, -0.8, 0.6))), 0.0);
     if (ph.z > -uDrop.w) {
       float fEdge = fresnel(1.0, 1.515, abs(dot(rd, nBox))).x;
@@ -490,12 +487,12 @@ void main() {
   const TIR_GLASS_DEG = Math.asin(1 / N_SUP) / DEG; // flat-air escape limit inside the glass (q = 1)
   const UNIFORMS = ["uResolution", "uCamPos", "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uPixelConeRad", "uLensBlur", "uExposure", "uAmbient", "uDrop", "uPixel", "uMicrocavityLUT", "uSamples"];
   const REFERENCE_RAYS = [   // principal y-z meridian rays at 62°; viewed from φ = -66° they reveal 3D refraction geometry
-    { name: "Grazing shiny rim ray", color: "#79c0ff", aim: (g, yH) => 0.955 * yH, slotY: -54,
-      info: (t) => `Fresnel R = ${(100 * t.fresnelR).toFixed(0)} %${t.tir ? " + TIR" : ""}` },
-    { name: "Upper crescent bright ray", color: "#7ee787", aim: (g, yH) => 0.74 * yH, slotY: -6,
-      info: (t) => `q = ${t.q.toFixed(2)}, θ_glass = ${t.thetaGlassDeg.toFixed(1)}°` },
-    { name: "Near immersion dark ray", color: "#ff7b72", aim: (g) => -0.78 * g.a, slotY: 48,
-      info: (t) => `q = ${t.q.toFixed(2)}, θ_glass = ${t.thetaGlassDeg.toFixed(1)}° ${t.thetaGlassDeg > TIR_GLASS_DEG ? ">" : "<"} ${TIR_GLASS_DEG.toFixed(1)}°` },
+    { name: "Rim", color: "#79c0ff", aim: (g, yH) => 0.955 * yH, slotY: -50,
+      info: (t) => `R = ${(100 * t.fresnelR).toFixed(0)}%${t.tir ? ", TIR" : ""}` },
+    { name: "Far crescent", color: "#7ee787", aim: (g, yH) => 0.74 * yH, slotY: -4,
+      info: (t) => `q = ${t.q.toFixed(2)}, θg = ${t.thetaGlassDeg.toFixed(1)}°` },
+    { name: "Near zone", color: "#ff7b72", aim: (g) => -0.78 * g.a, slotY: 44,
+      info: (t) => `q = ${t.q.toFixed(2)}, θg = ${t.thetaGlassDeg.toFixed(1)}° (${t.thetaGlassDeg > TIR_GLASS_DEG ? ">" : "≤"} ${TIR_GLASS_DEG.toFixed(1)}°)` },
   ];
 
   function bootViewer() {
@@ -505,7 +502,7 @@ void main() {
     const hudCtx = hud.getContext("2d"), state = { ...DEFAULT_STATE }, pointers = new Map();
     const cam = { theta: REF_POLAR, phi: REF_AZIMUTH, dist: HOME_DIST_MM, target: HOME_TARGET.slice(), vTheta: 0, vPhi: 0 };
     let gl = null, uni = null, lut = buildMicrocavityLUT(state), dpr = 1, frame = 0, fastFrame = false, refineTimer = 0, lastTick = 0;
-    let probe = null, showRays = false, gesture = null, gizmoTips = [];
+    let probe = null, showRays = false, autoExp = true, gesture = null, gizmoTips = [];
 
     const basis = () => {
       const st = Math.sin(cam.theta), ct = Math.cos(cam.theta), sp = Math.sin(cam.phi), cp = Math.cos(cam.phi);
@@ -530,11 +527,11 @@ void main() {
       uni = Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]));
     };
 
-    const exposure = () => {   // auto-exposure up to the 62° reference angle; grazing views (> 62°) retain 62° ISO gain
-      const polar = Math.min(cam.theta, REF_POLAR), dir = [0, Math.sin(polar), -Math.cos(polar)];
-      const dry = traceDropletRayCPU(axpy([6, 0, 0], -10, dir), dir, { ...state, ambientStrength: 0, subpixelGrid: false }, lut);
-      return EXPOSURE_TARGET / luminance(dry.linearRGB);
+    const dryLuminanceAt = (polarRad) => {
+      const p = Math.min(polarRad, 85 * DEG), dir = [0, Math.sin(p), -Math.cos(p)];
+      return luminance(traceDropletRayCPU(axpy([6, 0, 0], -10, dir), dir, { ...state, ambientStrength: 0, subpixelGrid: false }, lut).linearRGB);
     };
+    const exposure = () => EXPOSURE_TARGET / dryLuminanceAt(autoExp ? Math.min(cam.theta, REF_POLAR) : 0);
 
     const draw = (samples) => {
       if (!gl || !uni || gl.isContextLost()) return;
@@ -649,7 +646,8 @@ void main() {
       const fast = fastFrame || coasting, phiDeg = ((((cam.phi / DEG + 180) % 360) + 360) % 360) - 180;
       fastFrame = false;
       draw(fast ? 1 : 4); drawHud(); drawGizmo();
-      $("camPill").textContent = `θ = ${(cam.theta / DEG).toFixed(1)}° · φ = ${phiDeg.toFixed(0)}° · Zoom ${(HOME_DIST_MM / cam.dist).toFixed(1)}×`;
+      const dryRatio = dryLuminanceAt(cam.theta) / Math.max(1e-6, dryLuminanceAt(0));
+      $("camPill").textContent = `θ ${(cam.theta / DEG).toFixed(1)}° · φ ${phiDeg.toFixed(0)}° · ${(HOME_DIST_MM / cam.dist).toFixed(1)}× · dry L/L₀ ${dryRatio.toFixed(2)} (${autoExp ? "auto-exp" : "fixed-exp"})`;
       clearTimeout(refineTimer);
       if (coasting) requestRender(true);
       else if (fast) refineTimer = setTimeout(requestRender, 140);
@@ -661,7 +659,7 @@ void main() {
 
     const markPreset = (active) => all("[data-preset]").forEach((button) => button.classList.toggle("active", button === active));
     const setView = (view) => { Object.assign(cam, view, { vTheta: 0, vPhi: 0 }); probe = null; markPreset(null); requestRender(); };
-    const panBy = (dRight, dUp) => {   // the orbit centre stays at or above the display plane, so the camera does too
+    const panBy = (dRight, dUp) => {   // the orbit center stays at or above the display plane, so the camera does too
       const b = basis();
       cam.target = axpy(axpy(cam.target, dRight, b.right), dUp, b.up);
       cam.target[2] = clamp(cam.target[2], 0, 8);
@@ -708,6 +706,7 @@ void main() {
     };
     canvas.addEventListener("pointerup", release);
     canvas.addEventListener("pointercancel", release);
+    canvas.addEventListener("pointerleave", () => { if (probe && pointers.size === 0) { probe = null; drawHud(); drawCurve(); } });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -748,30 +747,28 @@ void main() {
       all("[data-mode]").forEach((other) => other.classList.toggle("active", other === button));
       probe = null; drawCurve(); requestRender();
     }));
-    const syncRayUI = (on) => {
-      showRays = on;
-      const rayBox = document.querySelector('input[data-toggle="rays"]'), rayBtn = $("rayBtn");
-      if (rayBox) rayBox.checked = on;
-      if (rayBtn) rayBtn.classList.toggle("active", on);
-    };
     const toggles = {
       subpixelGrid: (on) => { state.subpixelGrid = on; },
       studio: (on) => { state.ambientStrength = on ? 1.0 : 0.0; },
-      rays: (on) => { syncRayUI(on); },
+      autoExp: (on) => { autoExp = on; },
     };
     all("input[data-toggle]").forEach((box) => {
-      toggles[box.dataset.toggle](box.checked);
-      box.addEventListener("change", () => { toggles[box.dataset.toggle](box.checked); requestRender(); });
+      if (toggles[box.dataset.toggle]) toggles[box.dataset.toggle](box.checked);
+      box.addEventListener("change", () => { if (toggles[box.dataset.toggle]) toggles[box.dataset.toggle](box.checked); requestRender(); });
     });
-    if ($("rayBtn")) $("rayBtn").addEventListener("click", () => { syncRayUI(!showRays); requestRender(); });
+    if ($("rayBtn")) $("rayBtn").addEventListener("click", () => {
+      showRays = !showRays;
+      $("rayBtn").classList.toggle("active", showRays);
+      requestRender();
+    });
     const setCollapsed = (collapsed) => {
       $("panel").classList.toggle("collapsed", collapsed);
-      $("panelToggle").textContent = collapsed ? "Expand" : "Collapse";
+      $("panelToggle").classList.toggle("active", !collapsed);
       $("panelToggle").setAttribute("aria-expanded", String(!collapsed));
       if (!collapsed) drawCurve();
     };
     $("panelToggle").addEventListener("click", () => setCollapsed(!$("panel").classList.contains("collapsed")));
-    setCollapsed(window.innerWidth < 720);
+    setCollapsed(window.innerWidth < 900);
 
     initGL();
     new ResizeObserver(() => {   // also delivers the first frame

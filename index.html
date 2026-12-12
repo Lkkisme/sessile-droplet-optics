@@ -5,157 +5,147 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e14">
 <meta name="author" content="Kangkai Liang">
-<meta name="description" content="Interactive 3D ray-traced optics of a sessile water droplet on a top-emitting OLED microcavity display.">
-<title>Sessile Water Droplet on an OLED Microcavity Display — 3D Ray-Traced Optics</title>
+<meta name="description" content="Ray-traced 3D optics of a sessile water droplet on a top-emitting OLED panel at off-axis viewing angles.">
+<title>Sessile Droplet on an OLED Panel</title>
 <style>
   :root {
-    --bg: #0b0e14; --glass: rgba(17, 22, 32, 0.72); --line: rgba(148, 163, 184, 0.2); --text: #d9e0ea; --dim: #8a95a8;
-    --accent: #5cc8ff; --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --bg: #0b0e14; --surface: rgba(15, 19, 27, 0.78); --line: rgba(148, 163, 184, 0.18);
+    --text: #dce3ec; --dim: #8893a5; --accent: #63c5ff;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
   * { box-sizing: border-box; }
   html, body {
     height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--text);
-    font: 13px/1.45 system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%;
+    font: 12.5px/1.4 system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%;
   }
   #viewport { position: fixed; inset: 0; }
   #glCanvas, #hudCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #glCanvas { touch-action: none; cursor: crosshair; outline: none; }
   #hudCanvas { pointer-events: none; }
   #glError {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(560px, 86vw); padding: 14px 18px;
-    border: 1px solid rgba(255, 107, 107, 0.5); border-radius: 10px; background: rgba(40, 14, 18, 0.9); color: #ffb4b4;
-    font: 12px/1.5 var(--mono); white-space: pre-wrap;
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(520px, 88vw); padding: 12px 16px;
+    border: 1px solid rgba(255, 107, 107, 0.45); border-radius: 8px; background: rgba(36, 14, 18, 0.92); color: #ffb4b4;
+    font: 12px/1.45 var(--mono); white-space: pre-wrap;
   }
-  .glass {
-    background: var(--glass); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.4);
-    -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+  .surface {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
   #topBar {
-    position: fixed; top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; display: flex; gap: 10px;
-    align-items: flex-start; justify-content: space-between; pointer-events: none;
+    position: fixed; top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none;
   }
-  #topBar > * { pointer-events: auto; }
-  #lead { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  #titleCard { padding: 8px 12px; max-width: 560px; }
-  h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
-  #byline { margin: 2px 0 0; color: var(--dim); font-size: 11px; }
-  #presetBar { display: flex; gap: 6px; padding: 5px; overflow-x: auto; scrollbar-width: none; }
-  #presetBar::-webkit-scrollbar { display: none; }
+  #meta { display: flex; flex-direction: column; gap: 2px; padding: 7px 11px; pointer-events: auto; }
+  #titleRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  h1 { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; color: #eef3f9; }
+  #author { color: var(--dim); font-size: 12px; }
+  #camPill { font: 11px/1.35 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+  #gizmo { width: 64px; height: 64px; border-radius: 50%; cursor: pointer; pointer-events: auto; flex: none; }
+
+  #dock {
+    position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; justify-content: center;
+    align-items: center; gap: 5px 6px; padding: 5px 6px;
+  }
+  .pill-group { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); }
+  .divider { width: 1px; height: 18px; background: var(--line); flex: none; }
   button {
-    font: inherit; color: var(--text); background: rgba(148, 163, 184, 0.1); border: 1px solid var(--line); border-radius: 8px;
-    padding: 5px 10px; cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
+    font: 12px/1.2 inherit; color: var(--dim); background: transparent; border: 1px solid transparent; border-radius: 6px;
+    padding: 5px 9px; cursor: pointer; white-space: nowrap; transition: color 0.12s, background 0.12s, border-color 0.12s;
   }
-  button:hover { background: rgba(148, 163, 184, 0.2); }
-  button.active { background: rgba(92, 200, 255, 0.18); border-color: var(--accent); color: #eaf7ff; }
-  #viewWidget { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-  #gizmo { width: 84px; height: 84px; border-radius: 50%; cursor: pointer; }
-  #camPill { padding: 4px 10px; border-radius: 999px; font: 11px/1.5 var(--mono); white-space: nowrap; }
+  button:hover { color: var(--text); background: rgba(148, 163, 184, 0.12); }
+  button.active { color: #eef8ff; background: rgba(99, 197, 255, 0.18); border-color: rgba(99, 197, 255, 0.45); }
+
   #panel {
-    position: fixed; right: 10px; top: 148px; width: 304px; max-height: calc(100% - 160px); display: flex; flex-direction: column;
+    position: fixed; right: 14px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 48px);
+    width: 244px; max-height: calc(100vh - 150px); padding: 10px 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 9px;
   }
-  #panelHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 12px; }
-  #panelHead strong { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
-  #panelBody { padding: 2px 12px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-  #panel.collapsed #panelBody { display: none; }
+  #panel.collapsed { display: none; }
   .group { display: flex; flex-direction: column; gap: 6px; }
   .caption { color: var(--dim); font-size: 11px; }
-  .seg { display: flex; flex-direction: column; gap: 5px; }
-  .seg button { text-align: left; white-space: normal; }
-  .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 2px; }
-  .slider output { font: 12px var(--mono); color: var(--accent); }
-  .slider input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); }
-  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  .check input { accent-color: var(--accent); margin: 0; }
-  #curveCanvas { width: 180px; height: 70px; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, 0.35); }
-  .legend { font: 11px/1.5 var(--mono); color: var(--dim); }
+  .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 2px; font-size: 11.5px; }
+  .slider output { font: 11px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); height: 24px; cursor: pointer; }
+  .check { display: flex; align-items: center; gap: 7px; min-height: 24px; cursor: pointer; font-size: 11.5px; color: var(--text); }
+  .check input { accent-color: var(--accent); margin: 0; width: 15px; height: 15px; cursor: pointer; }
+  #curveCanvas { width: 100%; height: 64px; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, 0.32); display: block; }
+  .legend { font: 10.5px/1.4 var(--mono); color: var(--dim); }
   .legend b { font-weight: 600; }
-  #hint { position: fixed; left: 12px; bottom: max(10px, env(safe-area-inset-bottom)); color: var(--dim); font-size: 11px; pointer-events: none; }
+
   @media (max-width: 720px) {
-    #topBar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; left: 8px; right: 8px; }
-    #lead, #viewWidget { display: contents; }
-    #titleCard { grid-area: 1 / 1; padding: 6px 10px; }
-    #gizmo { grid-area: 1 / 2; width: 68px; height: 68px; }
-    #presetBar { grid-area: 2 / 1 / 3 / 3; }
-    #camPill { grid-area: 3 / 1 / 4 / 3; justify-self: end; }
-    h1 { font-size: 12px; }
-    #panel { left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 56%; }
-    #hint { display: none; }
+    #topBar { left: 10px; right: 10px; top: max(8px, env(safe-area-inset-top)); }
+    #gizmo { width: 54px; height: 54px; }
+    .divider { display: none; }
+    #panel { left: 10px; right: 10px; width: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px); max-height: 48vh; }
   }
 </style>
 </head>
 <body>
 <main id="viewport">
-  <canvas id="glCanvas" aria-label="3D ray-traced view of the droplet on the display"></canvas>
+  <canvas id="glCanvas" aria-label="3D ray-traced view of a sessile droplet on an OLED panel"></canvas>
   <canvas id="hudCanvas" aria-hidden="true"></canvas>
   <div id="glError" role="alert" hidden></div>
 </main>
 
-<div id="topBar">
-  <div id="lead">
-    <header id="titleCard" class="glass">
-      <h1>Sessile Water Droplet on an OLED Microcavity Display — 3D Ray-Traced Optics</h1>
-      <p id="byline">Kangkai Liang · experimental optical physics interactive notebook</p>
-    </header>
-    <nav id="presetBar" class="glass" aria-label="Camera presets">
-      <button type="button" data-preset="62" class="active">62° Large Off-Angle ★</button>
-      <button type="button" data-preset="0">0° On-Axis (Top)</button>
-      <button type="button" data-preset="38">38° Moderate Tilt</button>
-      <button type="button" data-preset="75">75° Grazing Rim</button>
-      <button type="button" data-preset="macro">🔬 Macro Subpixel Zoom</button>
-      <button type="button" id="rayBtn">✨ 3D Ray Paths</button>
-    </nav>
+<header id="topBar">
+  <div id="meta" class="surface">
+    <div id="titleRow">
+      <h1>Sessile Droplet on an OLED Panel</h1>
+      <span id="author">Kangkai Liang</span>
+    </div>
+    <div id="camPill">θ 62.0° · φ -66° · 1.0× · dry L/L₀ 0.13 (auto-exp)</div>
   </div>
-  <aside id="viewWidget">
-    <canvas id="gizmo" class="glass" title="Click an axis to snap the view"></canvas>
-    <div id="camPill" class="glass">θ = 62.0° · φ = -66° · Zoom 1.0×</div>
-  </aside>
-</div>
+  <canvas id="gizmo" class="surface" title="Snap view to axis"></canvas>
+</header>
 
-<section id="panel" class="glass" aria-label="Physics controls">
-  <div id="panelHead">
-    <strong>Physics Controls</strong>
-    <button type="button" id="panelToggle" aria-controls="panelBody" aria-expanded="true">Collapse</button>
+<nav id="dock" class="surface" aria-label="Simulation controls">
+  <div class="pill-group" role="group" aria-label="Emitter angular profile">
+    <button type="button" data-mode="microcavity" class="active">Microcavity</button>
+    <button type="button" data-mode="lambertian">Lambertian</button>
   </div>
-  <div id="panelBody">
-    <div class="group">
-      <span class="caption">Emitter model — falsification switch</span>
-      <div class="seg" role="group" aria-label="Emitter model">
-        <button type="button" data-mode="microcavity" class="active">Top-Emitting Microcavity (2×2 TMM)</button>
-        <button type="button" data-mode="lambertian">Ideal Lambertian Emitter (Control)</button>
-      </div>
-    </div>
+  <span class="divider" aria-hidden="true"></span>
+  <div class="pill-group" role="group" aria-label="View angle presets">
+    <button type="button" data-preset="62" class="active">62°</button>
+    <button type="button" data-preset="0">0°</button>
+    <button type="button" data-preset="38">38°</button>
+    <button type="button" data-preset="75">75°</button>
+    <button type="button" data-preset="macro">Subpixels</button>
+  </div>
+  <span class="divider" aria-hidden="true"></span>
+  <button type="button" id="rayBtn">Rays</button>
+  <button type="button" id="panelToggle" aria-controls="panel" aria-expanded="true">Stack</button>
+</nav>
 
-    <div class="group">
-      <label class="slider"><span>Contact Angle θ<sub>c</sub></span><output></output>
-        <input type="range" data-key="contactAngleDeg" min="45" max="105" step="0.5" value="84" data-digits="1" data-unit="°"></label>
-      <label class="slider"><span>Cavity Thickness Scale</span><output></output>
-        <input type="range" data-key="cavityScale" min="0.88" max="1.12" step="0.01" value="1.00" data-digits="2" data-unit="×"></label>
-      <label class="slider"><span>PDL Bank Depth h<sub>PDL</sub></span><output></output>
-        <input type="range" data-key="pdlDepthUm" min="0" max="3.5" step="0.1" value="2.2" data-digits="1" data-unit="µm"></label>
-      <label class="slider"><span>Pixel Pitch</span><output></output>
-        <input type="range" data-key="pixelPitchUm" min="40" max="120" step="1" value="55" data-digits="0" data-unit="µm"></label>
-      <label class="slider"><span>Cover Glass h<sub>g</sub></span><output></output>
-        <input type="range" data-key="glassThicknessMm" min="0.20" max="1.00" step="0.01" value="0.55" data-digits="2" data-unit="mm"></label>
-    </div>
+<section id="panel" class="surface" aria-label="Stack parameters">
+  <div class="group">
+    <label class="slider"><span>Contact angle θ<sub>c</sub></span><output></output>
+      <input type="range" data-key="contactAngleDeg" min="45" max="105" step="0.5" value="84" data-digits="1" data-unit="°"></label>
+    <label class="slider"><span>Cavity thickness</span><output></output>
+      <input type="range" data-key="cavityScale" min="0.88" max="1.12" step="0.01" value="1.00" data-digits="2" data-unit="×"></label>
+    <label class="slider"><span>PDL bank depth</span><output></output>
+      <input type="range" data-key="pdlDepthUm" min="0" max="3.5" step="0.1" value="2.2" data-digits="1" data-unit="µm"></label>
+    <label class="slider"><span>Cell pitch</span><output></output>
+      <input type="range" data-key="pixelPitchUm" min="40" max="120" step="1" value="55" data-digits="0" data-unit="µm"></label>
+    <label class="slider"><span>Cover glass</span><output></output>
+      <input type="range" data-key="glassThicknessMm" min="0.20" max="1.00" step="0.01" value="0.55" data-digits="2" data-unit="mm"></label>
+  </div>
 
-    <div class="group">
-      <label class="check"><input type="checkbox" data-toggle="subpixelGrid" checked> Diamond-PenTile Subpixels</label>
-      <label class="check"><input type="checkbox" data-toggle="studio" checked> Studio Room Reflections</label>
-      <label class="check"><input type="checkbox" data-toggle="rays"> 3D Optical Ray Bundle</label>
-    </div>
+  <div class="group">
+    <label class="check"><input type="checkbox" data-toggle="subpixelGrid" checked> PenTile subpixels</label>
+    <label class="check"><input type="checkbox" data-toggle="studio" checked> Room reflections</label>
+    <label class="check"><input type="checkbox" data-toggle="autoExp" checked> Auto-expose dry panel</label>
+  </div>
 
-    <div class="group">
-      <span class="caption">Live L(q) radiance curve — q = n·sinθ from 0 to 1.35</span>
-      <canvas id="curveCanvas" width="180" height="70"></canvas>
-      <div class="legend">
-        <b style="color:#ff6b6b">R</b> <b style="color:#69db7c">G</b> <b style="color:#74a9ff">B</b> cavity radiance ·
-        <span style="color:#ff4d4f">┆</span> q = 1.00 (θ<sub>g</sub> = 41.5° flat-air TIR barrier) · <span style="color:#fff">│</span> probed ray
-      </div>
+  <div class="group">
+    <span class="caption">Cavity L(q), q = n·sinθ (0 to 1.35)</span>
+    <canvas id="curveCanvas" width="218" height="64"></canvas>
+    <div class="legend">
+      <b style="color:#ff6b6b">R</b> <b style="color:#69db7c">G</b> <b style="color:#74a9ff">B</b> ·
+      <span style="color:#ff4d4f">┆</span> q = 1 (41.2° in glass) · <span style="color:#fff">│</span> probe
     </div>
   </div>
 </section>
-
-<div id="hint">Drag: orbit · Right-drag / Shift-drag / two fingers: pan · Wheel / pinch: zoom · Hover or tap: ray probe</div>
 
 <script src="./optics_sim.js"></script>
 </body>
